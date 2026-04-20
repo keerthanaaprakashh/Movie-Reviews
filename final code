@@ -1,0 +1,178 @@
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <map>
+#include <set>
+#include <vector>
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <dirent.h>
+
+using namespace std;
+
+// ─────────────────────────────────────────────
+//  WordAnalyzer Class
+// ─────────────────────────────────────────────
+class WordAnalyzer {
+
+private:
+    string folderPath;
+    int fileCount;
+    int totalWords;
+
+    map<string, int> totalCount;
+    map<string, int> docCount;
+
+    set<string> stopwords = {
+        "a","an","the","and","or","but","in","on","at","to","for","of","with",
+        "by","from","up","about","into","through","during","before","after",
+        "is","are","was","were","be","been","being","have","has","had",
+        "do","does","did","will","would","could","should","may","might",
+        "i","me","my","we","our","you","your","he","him","his","she","her",
+        "it","its","they","them","their","this","that","these","those",
+        "what","which","who","not","no","so","than","too","very","just",
+        "as","if","then","because","while","when","where","how","all",
+        "any","also","even","still","here","there","s","t"
+    };
+
+    // cleans a word: removes punctuation, converts to lowercase
+    string cleanWord(string word) {
+        string cleaned = "";
+        for (int i = 0; i < word.size(); i++) {
+            if (isalpha(word[i]))
+                cleaned += tolower(word[i]);
+        }
+        return cleaned;
+    }
+
+    // checks if word is a stopword
+    bool isStopword(string word) {
+        return stopwords.find(word) != stopwords.end();
+    }
+
+public:
+
+    // Constructor
+    WordAnalyzer(string path) {
+        folderPath = path;
+        fileCount  = 0;
+        totalWords = 0;
+    }
+
+    // FUNCTION 1: reads all txt files and fills totalCount and docCount
+    void processFiles() {
+        DIR* dp = opendir(folderPath.c_str());
+        if (dp == NULL) {
+            cout << "Error: Cannot open folder: " << folderPath << endl;
+            return;
+        }
+
+        struct dirent* entry;
+
+        while ((entry = readdir(dp)) != NULL) {
+            string filename = entry->d_name;
+
+            if (filename.size() < 4 || filename.substr(filename.size() - 4) != ".txt")
+                continue;
+
+            string fullPath = folderPath + "/" + filename;
+            ifstream file(fullPath);
+
+            if (!file.is_open())
+                continue;
+
+            fileCount++;
+
+            set<string> seenInThisFile;
+            string line;
+
+            while (getline(file, line)) {
+                stringstream ss(line);
+                string word;
+
+                while (ss >> word) {
+                    string cleaned = cleanWord(word);
+
+                    if (cleaned.size() < 2)
+                        continue;
+                    if (isStopword(cleaned))
+                        continue;
+
+                    totalCount[cleaned]++;
+
+                    if (seenInThisFile.find(cleaned) == seenInThisFile.end()) {
+                        docCount[cleaned]++;
+                        seenInThisFile.insert(cleaned);
+                    }
+                }
+            }
+
+            file.close();
+        }
+
+        closedir(dp);
+
+        // count total words
+        for (auto p : totalCount)
+            totalWords += p.second;
+
+        cout << "Files processed: " << fileCount << endl;
+        cout << "Unique words found: " << totalCount.size() << endl;
+    }
+
+    // FUNCTION 2: calculates TF-IDF and returns rows sorted in increasing order
+    vector< pair<double, pair<string, pair<int,int>>> > calculateTFIDF() {
+        vector< pair<double, pair<string, pair<int,int>>> > rows;
+
+        for (auto p : totalCount) {
+            string word = p.first;
+
+            double tf    = (double)totalCount[word] / totalWords;
+            double idf   = log((double)fileCount / docCount[word]);
+            double tfidf = tf * idf;
+
+            rows.push_back( make_pair(tfidf, make_pair(word, make_pair(totalCount[word], docCount[word]))) );
+        }
+
+        // sort by tfidf ascending (smallest first)
+        sort(rows.begin(), rows.end());
+
+        return rows;
+    }
+
+    // FUNCTION 3: saves the sorted rows to a CSV file
+    void saveCSV(vector< pair<double, pair<string, pair<int,int>>> > rows, string outputFile) {
+        ofstream csv(outputFile);
+        csv << "word,total_count,document_count,tfidf\n";
+
+        for (int i = 0; i < rows.size(); i++) {
+            double tfidf = rows[i].first;
+            string word  = rows[i].second.first;
+            int tc       = rows[i].second.second.first;
+            int dc       = rows[i].second.second.second;
+
+            csv << word << "," << tc << "," << dc << "," << tfidf << "\n";
+        }
+
+        csv.close();
+        cout << "CSV saved as: " << outputFile << " (sorted by TF-IDF ascending)" << endl;
+    }
+};
+
+// ─────────────────────────────────────────────
+//  Main
+// ─────────────────────────────────────────────
+int main() {
+
+    WordAnalyzer analyzer("D:/cpp project/dataset");
+
+    analyzer.processFiles();
+
+    auto rows = analyzer.calculateTFIDF();
+
+    analyzer.saveCSV(rows, "word_frequencies.csv");
+
+    return 0;
+}
